@@ -19,7 +19,7 @@ const T = Object.assign({url:'', minZoom:12, maxNativeZoom:19, bounds:null, name
 /* kunci yang tetap per-perangkat (preferensi tampilan), bukan data bersama */
 const UI_KEYS = new Set(['gmtd_mode_v1','gmtd_mode_remember_v1','gmtd_opacity_v1','gmtd_lorder_v1','gmtd_legshow_v1','gmtd_legend_min_v1',
   'gmtd_sp_on_v1','gmtd_sp_symb_v2','gmtd_sp_show_v1','gmtd_sp_dim_v1','gmtd_sp_face_v1','gmtd_lac_symb_v1','gmtd_kad_target_v1',
-  'atlas_area_last_v1','gmtd_idmig_v1','gmtd_osm_cache_v1']);
+  'atlas_area_last_v1','gmtd_idmig_v1','gmtd_osm_cache_v1','gmtd_plan_seen_v1']);
 const isUi = k => UI_KEYS.has(k) || /^gmtd_osm/.test(k);
 const enc = s => String(s).replace(/[^A-Za-z0-9_.-]/g, c=>'~'+c.charCodeAt(0).toString(16)+'~');
 
@@ -30,6 +30,7 @@ const CLOUD = window.CLOUD = {
   pending:0, failed:0,
   _kvTimers:new Map(), _myDel:new Map(), _fileCache:new Map(),
   canEdit(){ return this.role==='admin'||this.role==='editor'; },
+  isApproved(){ return ['admin','editor','viewer'].includes(this.role); },
   isAdmin(){ return this.role==='admin'; },
 };
 
@@ -50,6 +51,13 @@ const css = document.createElement('style'); css.textContent = `
 #cloudGate .msg.ok{color:#1b7f3b}
 #cloudGate .cfgwarn{background:#FFF3CD;border:1px solid #E8C468;color:#5a4300;border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.45}
 #cloudGate .foot{margin-top:16px;font-size:10.5px;color:#999;text-align:center}
+#cloudGate .wait{background:#FFF8E7;border:1px solid #E8C468;border-radius:10px;padding:14px;font-size:13px;line-height:1.55;color:#4a3b00}
+#cloudGate .wait b{color:#671F22}
+#cloudGate .btn.sec{background:#fff;color:#671F22;border:1.5px solid #671F22}
+#cloudAdmin tr.pend td{background:#FFF8E7}
+#cloudAdmin .act{background:#1b7f3b;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:700;cursor:pointer;margin-right:4px;font-family:inherit}
+#cloudAdmin .act.rej{background:#B71C1C}
+#cloudAdminBtn .n{display:inline-block;min-width:14px;padding:0 4px;border-radius:999px;background:#FE463B;color:#fff;font-size:9.5px;font-weight:800;margin-left:3px;line-height:14px}
 #cloudUser{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:11.5px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:3px 6px 3px 10px}
 #cloudUser .who{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #cloudUser .role{font-size:9.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;border-radius:999px;padding:2px 7px;background:#91764A;color:#fff}
@@ -177,7 +185,7 @@ function gateHtml(){ const bad=!CFG.url||!CFG.anonKey||/xxxx|ISI_/.test(CFG.url+
   <div id="cgReg" style="display:none"><label>Nama</label><input id="cgName" placeholder="Nama lengkap">
   <label>Email</label><input id="cgEmail2" type="email" autocomplete="username"><label>Kata sandi (min. 6 karakter)</label><input id="cgPass2" type="password" autocomplete="new-password">
   <button class="btn" id="cgRegBtn" ${bad?'disabled':''}>Buat akun</button>
-  <div class="alt">Akun baru berperan <b>viewer</b> (hanya melihat) sampai admin mengubahnya. <a id="cgToLogin">Kembali ke masuk</a></div></div>
+  <div class="alt">Akun baru <b>menunggu persetujuan admin</b> sebelum bisa mengakses. <a id="cgToLogin">Kembali ke masuk</a></div></div>
   <div class="msg" id="cgMsg"></div><div class="foot">Data tersimpan di server (Supabase). Peran: admin · editor · viewer.</div></div>`; }
 function showGate(){ let g=document.getElementById('cloudGate'); if(!g){ g=document.createElement('div'); g.id='cloudGate'; document.body.appendChild(g); } g.innerHTML=gateHtml(); g.style.display='flex';
   const $=id=>document.getElementById(id); const msg=(t,ok)=>{ $('cgMsg').textContent=t; $('cgMsg').className='msg'+(ok?' ok':''); };
@@ -189,8 +197,21 @@ function showGate(){ let g=document.getElementById('cloudGate'); if(!g){ g=docum
   $('cgRegBtn').onclick=async()=>{ const b=$('cgRegBtn'); b.disabled=true; msg('Mendaftar…',true);
     const r=await CLOUD.sb.auth.signUp({email:$('cgEmail2').value.trim(), password:$('cgPass2').value, options:{data:{name:$('cgName').value.trim()}}}); b.disabled=false;
     if(r.error){ msg(r.error.message); return; }
-    if(r.data.session){ msg('Akun dibuat.',true); } else { msg('Akun dibuat. Periksa email untuk konfirmasi, lalu masuk.',true); $('cgReg').style.display='none'; $('cgLogin').style.display='block'; $('cgEmail').value=$('cgEmail2').value; } }; }
+    if(r.data.session){ msg('Akun dibuat — menunggu persetujuan admin.',true); } else { msg('Akun dibuat. Periksa email untuk konfirmasi, lalu masuk.',true); $('cgReg').style.display='none'; $('cgLogin').style.display='block'; $('cgEmail').value=$('cgEmail2').value; } }; }
 function hideGate(){ const g=document.getElementById('cloudGate'); if(g) g.style.display='none'; }
+let _waitT=null;
+function showWaiting(){ let g=document.getElementById('cloudGate'); if(!g){ g=document.createElement('div'); g.id='cloudGate'; document.body.appendChild(g); } g.style.display='flex';
+  const who=CLOUD.profile&&(CLOUD.profile.name||CLOUD.profile.email)||CLOUD.user.email;
+  g.innerHTML=`<div class="card"><h1>LippoLand ATLAS</h1><div class="tag">Online · prototype</div>
+  <div class="wait">⏳ Akun <b>${who}</b> sudah terdaftar dan <b>menunggu persetujuan admin</b>.<br>Setelah admin menyetujui, halaman ini otomatis masuk (dicek tiap 20 detik). Hubungi admin ATLAS bila lama.</div>
+  <button class="btn" id="cgRecheck">Cek lagi sekarang</button><button class="btn sec" id="cgOut">Keluar</button>
+  <div class="msg ok" id="cgWaitMsg"></div><div class="foot">${CLOUD.user.email}</div></div>`;
+  const check=async()=>{ const m=document.getElementById('cgWaitMsg'); if(m) m.textContent='Memeriksa…'; try{ await loadProfile(); }catch(e){}
+    if(CLOUD.isApproved()){ clearInterval(_waitT); _waitT=null; if(m) m.textContent='Disetujui sebagai '+CLOUD.role+' — memuat…'; await CLOUD.enter(); }
+    else if(m) m.textContent='Belum disetujui ('+new Date().toLocaleTimeString('id-ID')+').'; };
+  document.getElementById('cgRecheck').onclick=check;
+  document.getElementById('cgOut').onclick=async()=>{ clearInterval(_waitT); await CLOUD.sb.auth.signOut(); location.reload(); };
+  clearInterval(_waitT); _waitT=setInterval(check, 20000); }
 
 /* ---------------- header: pengguna, peran, panel admin ---------------- */
 function headerChip(){ const h=document.querySelector('header'); if(!h||document.getElementById('cloudUser')) return;
@@ -206,14 +227,27 @@ async function openAdmin(){ let m=document.getElementById('cloudAdmin'); if(!m){
   m.style.display='flex'; m.innerHTML='<div class="box"><div class="hd"><b>👥 Pengguna & peran</b><span id="cloudAdminX">✕</span></div><div class="note">Memuat…</div></div>';
   document.getElementById('cloudAdminX').onclick=()=>{ m.style.display='none'; }; m.onclick=e=>{ if(e.target===m) m.style.display='none'; };
   const r=await CLOUD.sb.from('profiles').select('id,email,name,role,created_at').order('created_at'); if(r.error){ m.querySelector('.note').textContent='Gagal: '+r.error.message; return; }
-  const rows=r.data.map(p=>`<tr><td>${p.name||'—'}</td><td>${p.email||''}</td><td>${new Date(p.created_at).toLocaleDateString('id-ID')}</td><td><select data-id="${p.id}" ${p.id===CLOUD.user.id?'disabled title="peran sendiri tidak bisa diubah"':''}>${['admin','editor','viewer'].map(x=>`<option ${x===p.role?'selected':''}>${x}</option>`).join('')}</select></td></tr>`).join('');
-  m.querySelector('.box').innerHTML=`<div class="hd"><b>👥 Pengguna & peran</b><span id="cloudAdminX">✕</span></div><table><tr><th>Nama</th><th>Email</th><th>Daftar</th><th>Peran</th></tr>${rows}</table><div class="note"><b>admin</b> = semua hak + kelola pengguna + Reset · <b>editor</b> = upload/edit/hapus data · <b>viewer</b> = hanya melihat.<br>Pengguna baru mendaftar sendiri lewat halaman masuk (peran awal viewer), atau dibuat admin lewat Supabase → Authentication → Users → Add user.</div>`;
+  const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const pend=r.data.filter(p=>p.role==='pending'), appr=r.data.filter(p=>p.role!=='pending');
+  const prow=p=>`<tr class="pend"><td>${esc(p.name)||'—'}</td><td>${esc(p.email)}</td><td>${new Date(p.created_at).toLocaleDateString('id-ID')}</td><td><button class="act" data-ok="viewer" data-id="${p.id}">✔ Setujui (viewer)</button><button class="act" data-ok="editor" data-id="${p.id}">✔ Editor</button><button class="act rej" data-rej="${p.id}" data-email="${esc(p.email)}">✖ Tolak</button></td></tr>`;
+  const rows=appr.map(p=>`<tr><td>${esc(p.name)||'—'}</td><td>${esc(p.email)}</td><td>${new Date(p.created_at).toLocaleDateString('id-ID')}</td><td><select data-id="${p.id}" ${p.id===CLOUD.user.id?'disabled title="peran sendiri tidak bisa diubah"':''}>${['admin','editor','viewer','pending'].map(x=>`<option ${x===p.role?'selected':''}>${x}</option>`).join('')}</select></td></tr>`).join('');
+  m.querySelector('.box').innerHTML=`<div class="hd"><b>👥 Pengguna & peran</b><span id="cloudAdminX">✕</span></div>
+    ${pend.length?`<div class="note" style="padding-bottom:4px"><b>⏳ Menunggu persetujuan (${pend.length})</b> — pilih peran untuk menyetujui, atau tolak.</div><table><tr><th>Nama</th><th>Email</th><th>Daftar</th><th>Tindakan</th></tr>${pend.map(prow).join('')}</table>`:'<div class="note" style="padding-bottom:4px">Tidak ada pendaftar yang menunggu.</div>'}
+    <div class="note" style="padding-bottom:4px"><b>Pengguna aktif (${appr.length})</b></div><table><tr><th>Nama</th><th>Email</th><th>Daftar</th><th>Peran</th></tr>${rows}</table>
+    <div class="note"><b>admin</b> = semua hak + kelola pengguna + Reset · <b>editor</b> = upload/edit/hapus data · <b>viewer</b> = hanya melihat · <b>pending</b> = akses dicabut sementara.<br>Pendaftar baru selalu masuk daftar tunggu dulu. Tolak = profil dihapus; kalau orang itu masuk lagi, ia kembali ke daftar tunggu. Akun login-nya sendiri dihapus admin lewat Supabase → Authentication → Users.</div>`;
   document.getElementById('cloudAdminX').onclick=()=>{ m.style.display='none'; };
+  const refresh=()=>{ openAdmin(); updatePendingBadge(); };
+  m.querySelectorAll('button[data-ok]').forEach(b=>{ b.onclick=async()=>{ b.disabled=true; const r=await CLOUD.sb.from('profiles').update({role:b.dataset.ok}).eq('id',b.dataset.id); if(r.error){ toast('Gagal: '+r.error.message,'warn'); b.disabled=false; } else { toast('Disetujui sebagai '+b.dataset.ok+'. Halaman pengguna itu masuk otomatis dalam ≤ 20 detik.','ok'); refresh(); } }; });
+  m.querySelectorAll('button[data-rej]').forEach(b=>{ b.onclick=async()=>{ if(!confirm('Tolak dan hapus '+b.dataset.email+' dari daftar?')) return; const r=await CLOUD.sb.from('profiles').delete().eq('id',b.dataset.rej); if(r.error) toast('Gagal: '+r.error.message,'warn'); else { toast('Ditolak.','ok'); refresh(); } }; });
   m.querySelectorAll('select').forEach(s=>{ s.onchange=async()=>{ const r=await CLOUD.sb.from('profiles').update({role:s.value}).eq('id',s.dataset.id); if(r.error){ toast('Gagal: '+r.error.message,'warn'); } else toast('Peran diperbarui — berlaku saat pengguna itu memuat ulang halaman.','ok'); }; }); }
+async function updatePendingBadge(){ const b=document.getElementById('cloudAdminBtn'); if(!b) return; try{ const r=await CLOUD.sb.from('profiles').select('id',{count:'exact',head:true}).eq('role','pending'); const n=r.count||0; b.innerHTML='👥'+(n?`<span class="n">${n}</span>`:''); b.title=n?n+' pendaftar menunggu persetujuan':'kelola pengguna & peran'; }catch(e){} }
 
 /* ---------------- boot ---------------- */
 async function loadProfile(){ const r=await CLOUD.sb.from('profiles').select('id,email,name,role').eq('id',CLOUD.user.id).maybeSingle();
-  if(r.error) throw r.error; if(!r.data){ await CLOUD.sb.from('profiles').insert({id:CLOUD.user.id,email:CLOUD.user.email}).then(()=>{}); CLOUD.profile={id:CLOUD.user.id,email:CLOUD.user.email,role:'viewer'}; } else CLOUD.profile=r.data; CLOUD.role=CLOUD.profile.role||'viewer'; }
+  if(r.error) throw r.error;
+  if(!r.data){ const nm=(CLOUD.user.user_metadata&&CLOUD.user.user_metadata.name)||CLOUD.user.email.split('@')[0]; await CLOUD.sb.from('profiles').insert({id:CLOUD.user.id,email:CLOUD.user.email,name:nm,role:'pending'}).then(()=>{}); CLOUD.profile={id:CLOUD.user.id,email:CLOUD.user.email,name:nm,role:'pending'}; }
+  else CLOUD.profile=r.data; CLOUD.role=CLOUD.profile.role||'pending'; }
+CLOUD.enter = async function(){ await CLOUD.preload(); hideGate(); runApp(); headerChip(); CLOUD.realtime(); if(CLOUD.isAdmin()){ updatePendingBadge(); setInterval(updatePendingBadge, 60000); } };
 function runApp(){ const src=document.getElementById('__hubApp'); if(!src||src.dataset.ran) return; src.dataset.ran='1';
   const s=document.createElement('script'); s.id='__hubAppRun'; s.textContent=src.textContent; document.body.appendChild(s); }
 CLOUD.boot = async function(){
@@ -221,7 +255,9 @@ CLOUD.boot = async function(){
   CLOUD.sb = window.supabase.createClient(CFG.url, CFG.anonKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}});
   const start=async(session)=>{ if(CLOUD.ready) return; CLOUD.ready=true; CLOUD.user=session.user;
     try{ const g=document.getElementById('cloudGate'); if(g){ const m=g.querySelector('#cgMsg'); if(m){ m.textContent='Memuat data dari server…'; m.className='msg ok'; } }
-      await loadProfile(); await CLOUD.preload(); hideGate(); runApp(); headerChip(); CLOUD.realtime();
+      await loadProfile();
+      if(!CLOUD.isApproved()){ showWaiting(); return; }
+      await CLOUD.enter();
     }catch(e){ console.error(e); CLOUD.ready=false; showGate(); const m=document.getElementById('cgMsg'); if(m) m.textContent='Gagal memuat: '+(e.message||e)+' — pastikan schema.sql sudah dijalankan.'; } };
   const {data:{session}} = await CLOUD.sb.auth.getSession();
   if(session) start(session); else showGate();
