@@ -10970,6 +10970,8 @@ function tglID(s){
 
 /* ---------- [online] file lampiran perizinan di Supabase Storage (bucket atlas-files/permit) ---------- */
 const LS_FILE_MAX = 50*1024*1024;
+let _pdb = null, _pdbBad = false;            // [online] dipertahankan: masih dirujuk renderPermitTab (peringatan IndexedDB) — selalu false di cloud
+function pdbOpen(){ return Promise.resolve(null); }
 async function permFilePut(fid, file){ if(file.size>LS_FILE_MAX) return {ok:false, msg:'File > 50 MB — kecilkan dulu.'}; return CLOUD.permPut(fid, file); }
 function dataUrlToBlob(d){ const i=d.indexOf(','); const mime=(d.slice(0,i).match(/:(.*?);/)||[null,'application/octet-stream'])[1]; const bin=atob(d.slice(i+1)); const arr=new Uint8Array(bin.length); for(let j=0;j<bin.length;j++) arr[j]=bin.charCodeAt(j); return new Blob([arr],{type:mime}); }
 async function permFileBlob(rec){ if(rec.store==='ls'){ const d=CLS.getItem('gmtd_pf_'+rec.fid); return d?dataUrlToBlob(d):null; } return CLOUD.permGet(rec); }
