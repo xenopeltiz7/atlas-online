@@ -78,6 +78,9 @@ const css = document.createElement('style'); css.textContent = `
 #cloudAdmin th{background:#faf6ee;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:#91764A}
 #cloudAdmin select{font-family:inherit;font-size:12px;padding:3px 6px;border-radius:6px;border:1px solid #d7cfc0}
 #cloudAdmin .note{padding:10px 18px 16px;font-size:11.5px;color:#777;line-height:1.5}
+body.mob #cloudUser{margin-left:0;padding:2px 4px 2px 6px;gap:4px}
+body.mob #cloudUser .who{display:none}
+body.mob #cloudSave{font-size:10px;padding:2px 6px}
 body.cloud-viewer .cloud-edit{display:none!important}
 body:not(.cloud-admin) #resetAll{display:none!important}
 #spSaveHtml{display:none!important}
@@ -217,7 +220,8 @@ function showWaiting(){ let g=document.getElementById('cloudGate'); if(!g){ g=do
 function headerChip(){ const h=document.querySelector('header'); if(!h||document.getElementById('cloudUser')) return;
   const d=document.createElement('div'); d.id='cloudUser';
   d.innerHTML=`<span id="cloudSave">☁ tersimpan di server</span><span class="who" title="${CLOUD.user.email}">${CLOUD.profile.name||CLOUD.user.email}</span><span class="role ${CLOUD.role}">${CLOUD.role}</span>${CLOUD.isAdmin()?'<button id="cloudAdminBtn" title="kelola pengguna & peran">👥</button>':''}<button id="cloudOut" title="keluar">⎋</button>`;
-  const reset=document.getElementById('resetAll'); if(reset) h.insertBefore(d, reset); else h.appendChild(d);
+  const mb=document.getElementById('mobMenuBtn'), reset=document.getElementById('resetAll');
+  if(mb&&mb.parentNode===h) h.insertBefore(d, mb); else if(reset&&reset.parentNode===h) h.insertBefore(d, reset); else h.appendChild(d);   // v2.5: di HP tombol header dipindah ke ☰ menu
   document.getElementById('cloudOut').onclick=async()=>{ if(CLOUD.pending>0&&!confirm('Masih ada perubahan yang sedang disimpan. Tetap keluar?')) return; await CLOUD.sb.auth.signOut(); location.reload(); };
   const ab=document.getElementById('cloudAdminBtn'); if(ab) ab.onclick=openAdmin;
   ['spAdd','spPaint','lacUpload','pgUpload','modeSlice','modeRoad','modeLine','uparBtn','kadBtn'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('cloud-edit'); });
@@ -258,7 +262,10 @@ CLOUD.boot = async function(){
       await loadProfile();
       if(!CLOUD.isApproved()){ showWaiting(); return; }
       await CLOUD.enter();
-    }catch(e){ console.error(e); CLOUD.ready=false; showGate(); const m=document.getElementById('cgMsg'); if(m) m.textContent='Gagal memuat: '+(e.message||e)+' — pastikan schema.sql sudah dijalankan.'; } };
+    }catch(e){ console.error(e); CLOUD.ready=false; showGate(); const m=document.getElementById('cgMsg');
+      let hint=''; try{ const r=await fetch(CFG.url.replace(/\/$/,'')+'/auth/v1/health',{headers:{apikey:CFG.anonKey}}); hint=r.ok?' Server Supabase bisa dihubungi — ini kesalahan di halaman; kirim pesan ini ke pengembang.':' Server Supabase membalas '+r.status+'.'; }catch(x){ hint=' Server Supabase tidak bisa dihubungi dari jaringan ini — coba ganti WiFi/data seluler.'; }
+      if(/relation .* does not exist/i.test(e.message||'')) hint=' Tabel belum ada — jalankan supabase/schema.sql.';
+      if(m) m.textContent='Gagal memuat: '+(e.message||e)+'.'+hint; } };
   const {data:{session}} = await CLOUD.sb.auth.getSession();
   if(session) start(session); else showGate();
   CLOUD.sb.auth.onAuthStateChange((ev,s)=>{ if(ev==='SIGNED_IN'&&s) start(s); if(ev==='SIGNED_OUT'){ location.reload(); } if(ev==='PASSWORD_RECOVERY'){ const np=prompt('Masukkan kata sandi baru (min. 6 karakter):'); if(np) CLOUD.sb.auth.updateUser({password:np}).then(r=>toast(r.error?r.error.message:'Kata sandi diperbarui.', r.error?'warn':'ok')); } });
