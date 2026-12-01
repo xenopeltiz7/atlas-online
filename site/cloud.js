@@ -224,7 +224,7 @@ function headerChip(){ const h=document.querySelector('header'); if(!h||document
   if(mb&&mb.parentNode===h) h.insertBefore(d, mb); else if(reset&&reset.parentNode===h) h.insertBefore(d, reset); else h.appendChild(d);   // v2.5: di HP tombol header dipindah ke ☰ menu
   document.getElementById('cloudOut').onclick=async()=>{ if(CLOUD.pending>0&&!confirm('Masih ada perubahan yang sedang disimpan. Tetap keluar?')) return; await CLOUD.sb.auth.signOut(); location.reload(); };
   const ab=document.getElementById('cloudAdminBtn'); if(ab) ab.onclick=openAdmin;
-  ['spAdd','spPaint','lacUpload','pgUpload','modeSlice','modeRoad','modeLine','uparBtn','kadBtn'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('cloud-edit'); });
+  ['spAdd','spPaint','lacUpload','pgUpload','modeSlice','modeRoad','modeLine','uparBtn','kadBtn','stokBtn','lacHandBtn'].forEach(id=>{ const el=document.getElementById(id); if(el) el.classList.add('cloud-edit'); });
   document.body.classList.toggle('cloud-viewer', !CLOUD.canEdit()); document.body.classList.toggle('cloud-admin', CLOUD.isAdmin());
   if(!CLOUD.canEdit()) setTimeout(()=>toast('👁 Anda masuk sebagai <b>viewer</b> — hanya bisa melihat.','',4500), 800); }
 async function openAdmin(){ let m=document.getElementById('cloudAdmin'); if(!m){ m=document.createElement('div'); m.id='cloudAdmin'; document.body.appendChild(m); }
